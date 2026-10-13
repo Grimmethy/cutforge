@@ -2,7 +2,7 @@
 
 ffmpeg-only video assembly: stills + timeline + voice + music + SFX -> final.mp4.
 
-**Status:** STUB. The repo, Flask server, dashboard tab and ports exist so the plugin is visible and its backlog is tracked in Agent Manager. None of the routes below are built.
+**Status:** v0.1 BUILT (2026-10-13): timeline -> silent MP4 with Ken-Burns moves, crossfades and text overlays; StoryForge import. Audio, logo end card and Reel polish are in the backlog.
 **Roadmap position:** Phase 2 (AdForge roadmap) -- see `SecondBrain/Projects/promptforge-ecosystem.md` (section 4) and `SecondBrain/Projects/adforge-project-status-and-backlog.md`.
 **Port:** 7434 (127.0.0.1 only).
 
@@ -16,7 +16,7 @@ Turns finished stills and a timeline description into a finished MP4 using `ffmp
 | `GET /api/job/<id>` | poll an assemble job |
 | `GET /api/presets` | output presets (ad 16:9, Reel 9:16 1080x1920, square) |
 
-Until built, each returns `501 {"error": "not built yet"}`.
+Also: `GET /api/outputs`, `GET /api/output/<slug>/final.mp4`, and StoryForge proxies `GET /api/storyforge/stories|story|timeline`. Schema: `server/core/timeline.py`.
 
 ## Connections
 - **Consumes:** PromptForge stills, VoiceForge VO + music + SFX, later VideoForge clips on hero shots

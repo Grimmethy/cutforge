@@ -1,15 +1,22 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>CutForge</title><link rel="stylesheet" href="style.css"></head><body>
-<h1>✂️ CutForge <span class="badge">stub, not built yet</span></h1>
-<p class="muted" id="tagline"></p>
-<div class="card"><h2>Role</h2><p id="role"></p></div>
-<div class="row">
-  <div class="card"><h2>Where it fits</h2><p><b>Phase:</b> <span id="phase"></span></p><p><b>Port:</b> <span id="port"></span></p>
-    <p><b>Consumes:</b> <span id="consumes"></span></p><p><b>Consumed by:</b> <span id="consumed_by"></span></p></div>
-  <div class="card"><h2>Planned contract</h2><table id="routes"></table></div>
-</div>
-<div class="card"><h2>What to work on</h2><div id="backlog"></div></div>
-<div class="card"><h2>Needs before it works</h2><ul id="deps"></ul><h2>Risks</h2><ul id="risks"></ul></div>
-<p class="muted">Full spec: <code>Docs/PRODUCT_SPEC.md</code> in the repo. Edit <code>Docs/BACKLOG.md</code> to change this list.</p>
+<header><h1>✂️ CutForge</h1>
+  <select id="story" title="Story from StoryForge"></select><select id="cast" title="Cast"></select>
+  <label class="muted"><input type="checkbox" id="incRendered" checked> include unapproved shots</label>
+  <button id="load">Load shots</button><span class="grow"></span><span id="msg" class="muted"></span></header>
+<div class="bar">
+  <label class="muted">Preset <select id="preset"></select></label>
+  <label class="muted">Crossfade s <input type="number" id="xf" value="0.35" step="0.05" min="0" max="2"></label>
+  <label class="muted">Film name <input type="text" id="slug" size="14"></label>
+  <span id="total" class="pill"></span>
+  <button class="primary" id="go" disabled>Assemble MP4</button>
+  <div class="prog" id="progBox" hidden><i id="prog"></i></div><span id="jobmsg" class="muted"></span></div>
+<div id="player"></div>
+<div id="skipped" class="muted"></div>
+<table class="tl" id="tl"></table>
+<details class="card"><summary>Finished films</summary><div id="outputs"></div></details>
+<details class="card"><summary>About CutForge &amp; backlog</summary><p class="muted" id="tagline"></p><p id="role"></p>
+  <p><b>Consumes:</b> <span id="consumes"></span></p><p><b>Consumed by:</b> <span id="consumed_by"></span></p><div id="backlog"></div>
+  <h3>Needs</h3><ul id="deps"></ul><h3>Risks</h3><ul id="risks"></ul><table id="routes"></table><span id="phase" hidden></span><span id="port" hidden></span></details>
 <script src="app.js"></script></body></html>

@@ -1,23 +1,33 @@
-"""CutForge -- Flask backend (STUB).
+"""CutForge -- Flask backend.
 
 ffmpeg-only video assembly: stills + timeline + voice + music + SFX -> final.mp4.
 
-This is a scaffold in the house style (compare adforge/scriptforge/characterforge): a thin Flask app that
-serves the static web UI in web/, a health route, a config route describing the planned contract, and the
-backlog from Docs/BACKLOG.md. The planned /api/* routes return 501 until they are built. Binds 127.0.0.1 only
-and is embedded as an <iframe> in the agent-manager dashboard (Forges group).
+A thin Flask app in the house style: serves the web UI in web/, takes a timeline JSON (see
+server/core/timeline.py), assembles it with ffmpeg (server/core/assemble.py) and serves the MP4. Imports
+a timeline from StoryForge over HTTP. Binds 127.0.0.1 only and is embedded as an <iframe> in the
+agent-manager dashboard (Forges group).
 """
 
+import json
 import os
 import re
+import shutil
+import sys
+import urllib.parse
+import urllib.request
 
-from flask import Flask, jsonify, send_from_directory
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from flask import Flask, jsonify, request, send_file, send_from_directory  # noqa: E402
+
+from core import assemble, timeline  # noqa: E402
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(_HERE)
 WEB_DIR = os.path.join(ROOT, "web")
 BACKLOG = os.path.join(ROOT, "Docs", "BACKLOG.md")
 PORT = int(os.environ.get("CUTFORGE_PORT", "7434"))
+STORYFORGE_URL = (os.environ.get("STORYFORGE_URL") or "http://localhost:7437").rstrip("/")
 
 INFO = {
     "tagline": "ffmpeg-only video assembly: stills + timeline + voice + music + SFX -> final.mp4",
@@ -36,6 +46,8 @@ INFO = {
         "ffmpeg encode on the shared box competes with the pipeline for CPU; run at low priority."
     ],
     "routes": [
+        {"method": "GET", "path": "/api/storyforge/stories | story | timeline", "desc": "import a timeline from StoryForge (proxied over HTTP)"},
+        {"method": "GET", "path": "/api/outputs", "desc": "finished films; GET /api/output/<slug>/final.mp4 streams one"},
         {
             "method": "POST",
             "path": "/api/assemble",
@@ -97,12 +109,12 @@ def static_files(path):
 
 @app.route("/api/health")
 def health():
-    return jsonify({"ok": True, "app": "cutforge", "stub": True})
+    return jsonify({"ok": True, "app": "cutforge", "stub": False})
 
 
 @app.route("/api/cutforge/config")
 def config():
-    return jsonify({**INFO, "url": os.environ.get("CUTFORGE_URL", "http://localhost:%d" % PORT), "stub": True})
+    return jsonify({**INFO, "url": os.environ.get("CUTFORGE_URL", "http://localhost:%d" % PORT), "stub": False})
 
 
 @app.route("/api/backlog")
@@ -110,13 +122,86 @@ def backlog():
     return jsonify(read_backlog())
 
 
-def _not_built(*_a, **_k):
-    return jsonify({"error": "not built yet", "app": "cutforge", "see": "Docs/PRODUCT_SPEC.md"}), 501
+def _get_json(url, timeout=20):
+    with urllib.request.urlopen(url, timeout=timeout) as r:
+        return json.loads(r.read())
 
 
-app.add_url_rule("/api/assemble", endpoint="r0", view_func=_not_built, methods=["POST"])
-app.add_url_rule("/api/job/<job_id>", endpoint="r1", view_func=_not_built, methods=["GET"])
-app.add_url_rule("/api/presets", endpoint="r2", view_func=_not_built, methods=["GET"])
+@app.route("/api/presets")
+def presets():
+    return jsonify({k: v for k, v in timeline.PRESETS.items()} | {"_motions": list(timeline.MOTIONS)})
+
+
+@app.route("/api/assemble", methods=["POST"])
+def assemble_route():
+    try:
+        tl = timeline.normalise(request.get_json(silent=True) or {})
+    except timeline.TimelineError as e:
+        return jsonify({"error": str(e)}), 400
+    if not shutil.which("ffmpeg"):
+        return jsonify({"error": "ffmpeg is not installed"}), 503
+    return jsonify({"job_id": assemble.start(tl), "duration_s": timeline.total_duration(tl), "shots": len(tl["shots"])})
+
+
+@app.route("/api/job/<jid>")
+def job_get(jid):
+    j = assemble.job(jid)
+    return (jsonify(j), 200) if j else (jsonify({"error": "unknown job"}), 404)
+
+
+@app.route("/api/outputs")
+def outputs():
+    out = []
+    if os.path.isdir(assemble.OUT):
+        for slug in sorted(os.listdir(assemble.OUT)):
+            p = assemble.final_path(slug)
+            if timeline.SLUG_RE.match(slug) and os.path.isfile(p):
+                out.append({"slug": slug, "bytes": os.path.getsize(p), "mtime": int(os.path.getmtime(p)),
+                            "url": "/api/output/%s/final.mp4" % slug})
+    return jsonify(out)
+
+
+@app.route("/api/output/<slug>/final.mp4")
+def output_file(slug):
+    p = assemble.final_path(slug) if timeline.SLUG_RE.match(slug) else ""
+    if not os.path.isfile(p):
+        return jsonify({"error": "not found"}), 404
+    return send_file(p, mimetype="video/mp4", conditional=True, download_name=slug + ".mp4",
+                     as_attachment=request.args.get("download") == "1")
+
+
+# StoryForge import (sibling, over HTTP only) -------------------------------------------------------
+
+@app.route("/api/storyforge/stories")
+def sf_stories():
+    try:
+        return jsonify(_get_json(STORYFORGE_URL + "/api/stories"))
+    except Exception as e:
+        return jsonify({"error": "StoryForge is not reachable (%s)" % (e,)}), 502
+
+
+@app.route("/api/storyforge/story")
+def sf_story():
+    sid = request.args.get("story") or ""
+    if not timeline.SLUG_RE.match(sid):
+        return jsonify({"error": "story is required"}), 400
+    try:
+        return jsonify(_get_json("%s/api/stories/%s" % (STORYFORGE_URL, sid)))
+    except Exception as e:
+        return jsonify({"error": "StoryForge: %s" % (e,)}), 502
+
+
+@app.route("/api/storyforge/timeline")
+def sf_timeline():
+    q = urllib.parse.urlencode({k: v for k, v in request.args.items() if k in ("cast", "include", "preset")})
+    sid = request.args.get("story") or ""
+    if not timeline.SLUG_RE.match(sid):
+        return jsonify({"error": "story is required"}), 400
+    try:
+        return jsonify(_get_json("%s/api/stories/%s/timeline?%s" % (STORYFORGE_URL, sid, q)))
+    except Exception as e:
+        return jsonify({"error": "StoryForge: %s" % (e,)}), 502
+
 
 if __name__ == "__main__":
     app.run(host="127.0.0.1", port=PORT, threaded=True)
