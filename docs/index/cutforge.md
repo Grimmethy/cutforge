@@ -1,10 +1,15 @@
 # cutforge: repo map
 
 <!-- wiki-index:start -->
+## Written about this repo
+
+- [[doc/agents/codebase-map]]
+
 ## Areas
 
 - [[doc/index/cutforge-root|./]] -- 6 files
 - [[doc/index/cutforge-docs|Docs/]] -- 3 files
+- [[doc/index/cutforge-docs-agents|docs/agents/]] -- 1 file
 - [[doc/index/cutforge-server|server/]] -- 1 file
 - [[doc/index/cutforge-server-core|server/core/]] -- 3 files
 - [[doc/index/cutforge-test|test/]] -- 1 file
