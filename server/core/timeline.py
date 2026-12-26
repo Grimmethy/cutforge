@@ -11,6 +11,8 @@
       ]
     }
 
+`audio` (optional) is a list of {"file": "/abs/path.mp3", "start": 0.0, "volume": 1.0} entries; each file must exist and start must be >= 0.
+
 `duration_s` is the time the shot owns on the final timeline: crossfades overlap neighbouring
 shots, so the total length is the sum of the durations.
 """
@@ -24,6 +26,7 @@ PRESETS = {
     "square": {"width": 1080, "height": 1080, "fps": 30, "label": "Square 1080x1080"},
     "preview": {"width": 960, "height": 540, "fps": 24, "label": "Quick preview 960x540"},
 }
+PUBLIC_PRESETS = ("ad16x9", "reel9x16", "square")
 MOTIONS = ("zoom_in", "zoom_out", "pan_left", "pan_right", "hold")
 POSITIONS = ("top_left", "top_center", "bottom_center", "center")
 IMAGE_EXT = (".png", ".jpg", ".jpeg", ".webp")
@@ -54,6 +57,10 @@ def normalise(t):
                 raise TimelineError("%s must be a whole number" % k)
     if not (64 <= base["width"] <= 4096 and 64 <= base["height"] <= 4096 and 1 <= base["fps"] <= 60):
         raise TimelineError("width/height/fps out of range")
+    ref = PRESETS[preset]
+    if base["width"] != ref["width"] or base["height"] != ref["height"]:
+        raise TimelineError("frame size %dx%d does not match preset %s (%dx%d)"
+                            % (base["width"], base["height"], preset, ref["width"], ref["height"]))
     base["width"] -= base["width"] % 2
     base["height"] -= base["height"] % 2
     try:
@@ -98,7 +105,32 @@ def normalise(t):
         out.append({"id": sid, "image": img, "duration_s": d, "motion": motion, "overlay": ov or None})
     xf = max(0.0, min(xf, min(x["duration_s"] for x in out) / 2.0 - 0.01)) if len(out) > 1 else 0.0
     return {"title": str(t.get("title") or slug)[:80], "slug": slug, "preset": preset, **base,
-            "crossfade_s": round(xf, 3), "shots": out}
+            "crossfade_s": round(xf, 3), "shots": out, "audio": _audio(t.get("audio"))}
+
+
+def _audio(entries):
+    """Validate the optional top-level audio list and return cleaned entries. Raises TimelineError."""
+    if entries is None:
+        return []
+    if not isinstance(entries, list):
+        raise TimelineError("audio must be a list")
+    out = []
+    for i, a in enumerate(entries):
+        where = "audio %d" % (i + 1)
+        if not isinstance(a, dict):
+            raise TimelineError("%s must be an object" % where)
+        f = str(a.get("file") or "")
+        if not os.path.isfile(f):
+            raise TimelineError("%s: file not found: %s" % (where, f or "(none)"))
+        try:
+            start = float(a.get("start", 0))
+            volume = float(a.get("volume", 1.0))
+        except (TypeError, ValueError):
+            raise TimelineError("%s: start and volume must be numbers" % where)
+        if start < 0:
+            raise TimelineError("%s: start must be >= 0" % where)
+        out.append({"file": f, "start": start, "volume": volume})
+    return out
 
 
 def total_duration(tl):
