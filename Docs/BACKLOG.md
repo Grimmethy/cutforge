@@ -7,7 +7,7 @@ Shown in the dashboard tab. `- [ ]` open, `- [x]` done. Edit this file; the tab 
 
 ## Next build
 - [ ] Audio mix: narration over music with ducking, SFX at cue points (needs VoiceForge)
-- [ ] Logo compositing / end card (Screaming Goat bug) on the last shot
+- [ ] Logo compositing / end card (a small brand mark) on the last shot
 - [ ] Reel preset polish: smart crop for 16:9 stills into 9:16
 - [ ] Hook into PostForge: a Reel draft type with the same approve gate
 - [ ] Splice VideoForge (Wan i2v) clips into the timeline on hero shots
