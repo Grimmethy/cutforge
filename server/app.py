@@ -129,7 +129,7 @@ def _get_json(url, timeout=20):
 
 @app.route("/api/presets")
 def presets():
-    return jsonify({k: v for k, v in timeline.PRESETS.items()} | {"_motions": list(timeline.MOTIONS)})
+    return jsonify({k: timeline.PRESETS[k] for k in timeline.PUBLIC_PRESETS} | {"_motions": list(timeline.MOTIONS)})
 
 
 @app.route("/api/assemble", methods=["POST"])
