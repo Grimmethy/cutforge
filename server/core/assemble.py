@@ -14,6 +14,7 @@ import time
 import uuid
 
 from . import timeline
+from .hand_over import hand_over
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 OUT = os.environ.get("CUTFORGE_OUT") or os.path.join(ROOT, "output")
@@ -99,12 +100,17 @@ def final_path(slug):
     return os.path.join(out_dir(slug), "final.mp4")
 
 
-def start(tl):
-    """Assemble `tl` (already normalised) on a background thread; returns the job id."""
+def start(tl, settings=None):
+    """Assemble `tl` (already normalised) on a background thread; returns the job id.
+
+    `settings` (films_folder, postforge_address, timeout_seconds) drives the hand-over after a
+    finished film; None means nothing is copied or sent.
+    """
     jid = uuid.uuid4().hex[:10]
     total = timeline.total_duration(tl)
     job = {"id": jid, "slug": tl["slug"], "status": "running", "progress": 0.0, "duration_s": total, "error": None,
-           "started": int(time.time()), "output": None}
+           "started": int(time.time()), "output": None,
+           "hand_over": None, "reason": None}
     with _lock:
         _jobs[jid] = job
 
@@ -134,6 +140,9 @@ def start(tl):
             job.update(status="error", error=str(e) or e.__class__.__name__)
             if os.path.exists(tmp):
                 os.remove(tmp)
+        if job["status"] == "done":
+            res = hand_over(final_path(tl["slug"]), tl["slug"], tl, settings)
+            job.update(hand_over=res["hand_over"], reason=res["reason"])
 
     threading.Thread(target=go, daemon=True).start()
     return jid
