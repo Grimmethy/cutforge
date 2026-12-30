@@ -104,8 +104,11 @@ def normalise(t):
                   "to_s": float(ov.get("to_s", min(d, 1.5))), "position": pos}
         out.append({"id": sid, "image": img, "duration_s": d, "motion": motion, "overlay": ov or None})
     xf = max(0.0, min(xf, min(x["duration_s"] for x in out) / 2.0 - 0.01)) if len(out) > 1 else 0.0
+    ai = t.get("ai_pictures", True)
+    if not isinstance(ai, bool):
+        raise TimelineError("ai_pictures must be true or false")
     return {"title": str(t.get("title") or slug)[:80], "slug": slug, "preset": preset, **base,
-            "crossfade_s": round(xf, 3), "shots": out, "audio": _audio(t.get("audio"))}
+            "crossfade_s": round(xf, 3), "shots": out, "audio": _audio(t.get("audio")), "ai_pictures": ai}
 
 
 def _audio(entries):
