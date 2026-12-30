@@ -19,6 +19,12 @@ from .hand_over import hand_over
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 OUT = os.environ.get("CUTFORGE_OUT") or os.path.join(ROOT, "output")
 FONT = os.environ.get("CUTFORGE_FONT") or "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+
+
+def hand_over_settings():
+    """Hand-over settings from the environment, read when a film finishes; unset or empty means off."""
+    return {"films_folder": os.environ.get("CUTFORGE_FILMS_FOLDER") or "",
+            "postforge_address": os.environ.get("CUTFORGE_POSTFORGE_ADDRESS") or ""}
 OVERSAMPLE = 1.5
 ZOOM = 0.12      # how far a move travels (12 %)
 
@@ -104,7 +110,8 @@ def start(tl, settings=None):
     """Assemble `tl` (already normalised) on a background thread; returns the job id.
 
     `settings` (films_folder, postforge_address, timeout_seconds) drives the hand-over after a
-    finished film; None means nothing is copied or sent.
+    finished film. None reads CUTFORGE_FILMS_FOLDER and CUTFORGE_POSTFORGE_ADDRESS at finish time;
+    unset or empty means nothing is copied or sent.
     """
     jid = uuid.uuid4().hex[:10]
     total = timeline.total_duration(tl)
@@ -141,7 +148,8 @@ def start(tl, settings=None):
             if os.path.exists(tmp):
                 os.remove(tmp)
         if job["status"] == "done":
-            res = hand_over(final_path(tl["slug"]), tl["slug"], tl, settings)
+            films_settings = settings if settings is not None else hand_over_settings()
+            res = hand_over(final_path(tl["slug"]), tl["slug"], tl, films_settings)
             job.update(hand_over=res["hand_over"], reason=res["reason"])
 
     threading.Thread(target=go, daemon=True).start()
