@@ -161,6 +161,34 @@ class HandOverSettingsTests(unittest.TestCase):
         self.assertEqual(self.films_listing(), [])
         self.assertEqual(self.pf.requests, [])
 
+    def test_unset_env_gives_empty_strings(self):
+        self.set_env()
+        self.assertEqual(assemble.hand_over_settings(),
+                         {"films_folder": "", "postforge_address": ""})
+
+    def test_empty_env_gives_empty_strings(self):
+        self.set_env(films="", address="")
+        self.assertEqual(assemble.hand_over_settings(),
+                         {"films_folder": "", "postforge_address": ""})
+
+    def test_each_value_under_its_own_key(self):
+        self.set_env(films=self.films, address=self.pf.address)
+        self.assertEqual(assemble.hand_over_settings(),
+                         {"films_folder": self.films, "postforge_address": self.pf.address})
+
+    def test_address_alone_does_not_fill_films(self):
+        self.set_env(address=self.pf.address)
+        self.assertEqual(assemble.hand_over_settings(),
+                         {"films_folder": "", "postforge_address": self.pf.address})
+
+    def test_films_read_at_call_time(self):
+        self.set_env(films="/first")
+        first = assemble.hand_over_settings()
+        os.environ["CUTFORGE_FILMS_FOLDER"] = self.films
+        second = assemble.hand_over_settings()
+        self.assertEqual(first["films_folder"], "/first")
+        self.assertEqual(second["films_folder"], self.films)
+
 
 if __name__ == "__main__":
     unittest.main()
