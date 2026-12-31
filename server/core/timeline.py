@@ -7,7 +7,8 @@
       "shots": [
         {"id": "d01_bell", "image": "/abs/path.png", "duration_s": 3.0,
          "motion": "zoom_in",                          # zoom_in|zoom_out|pan_left|pan_right|hold
-         "overlay": {"text": "DAY 1", "from_s": 0, "to_s": 1.5, "position": "top_left"}}   # optional
+         "overlay": {"text": "DAY 1", "from_s": 0, "to_s": 1.5, "position": "top_left"},   # optional
+         "move": {"from": [cx, cy, w], "to": [cx, cy, w]}}   # optional, pixels of the picture; replaces motion
       ]
     }
 
@@ -93,6 +94,7 @@ def normalise(t):
         motion = s.get("motion") or "zoom_in"
         if motion not in MOTIONS:
             raise TimelineError("%s (%s): unknown motion %r (have: %s)" % (where, sid, motion, ", ".join(MOTIONS)))
+        move = _move(s.get("move"), img, base, "%s (%s)" % (where, sid))
         ov = s.get("overlay")
         if ov:
             if not isinstance(ov, dict) or not str(ov.get("text") or "").strip():
@@ -102,13 +104,34 @@ def normalise(t):
                 raise TimelineError("%s (%s): unknown overlay position %r" % (where, sid, pos))
             ov = {"text": str(ov["text"]).strip()[:80], "from_s": float(ov.get("from_s", 0)),
                   "to_s": float(ov.get("to_s", min(d, 1.5))), "position": pos}
-        out.append({"id": sid, "image": img, "duration_s": d, "motion": motion, "overlay": ov or None})
+        shot = {"id": sid, "image": img, "duration_s": d, "motion": motion, "overlay": ov or None}
+        if move:
+            shot["move"] = move
+        out.append(shot)
     xf = max(0.0, min(xf, min(x["duration_s"] for x in out) / 2.0 - 0.01)) if len(out) > 1 else 0.0
     ai = t.get("ai_pictures", True)
     if not isinstance(ai, bool):
         raise TimelineError("ai_pictures must be true or false")
     return {"title": str(t.get("title") or slug)[:80], "slug": slug, "preset": preset, **base,
             "crossfade_s": round(xf, 3), "shots": out, "audio": _audio(t.get("audio")), "ai_pictures": ai}
+
+
+def _move(m, image, base, where):
+    """Validate an optional {"from": [cx, cy, w], "to": [cx, cy, w]} move (pixels of the picture)."""
+    if m is None:
+        return None
+    if not isinstance(m, dict):
+        raise TimelineError("%s: move must be an object with from and to" % where)
+    from . import moves
+    try:
+        pw, ph = moves.picture_size(image)
+        frames = [moves.validate_frame(pw, ph, base["width"], base["height"], m.get(k), "move %s" % k)
+                  for k in ("from", "to")]
+    except ValueError as e:
+        raise TimelineError("%s: %s" % (where, e))
+    except OSError:
+        raise TimelineError("%s: picture could not be read" % where)
+    return {"from": list(frames[0]), "to": list(frames[1])}
 
 
 def _audio(entries):

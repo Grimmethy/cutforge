@@ -13,7 +13,7 @@ import threading
 import time
 import uuid
 
-from . import timeline
+from . import moves, timeline
 from .hand_over import hand_over
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -58,6 +58,16 @@ def _overlay_xy(pos, w, h):
             "bottom_center": ("(w-text_w)/2", "h-text_h-%d" % m), "center": ("(w-text_w)/2", "(h-text_h)/2")}[pos]
 
 
+def _frames(tl, i):
+    """Output frame count of shot i (its slot plus the crossfade, except for the last shot)."""
+    length = tl["shots"][i]["duration_s"] + (tl["crossfade_s"] if i < len(tl["shots"]) - 1 else 0.0)
+    return max(2, round(length * tl["fps"]))
+
+
+def moves_dir(tl, s):
+    return os.path.join(out_dir(tl["slug"]), "moves", s["id"])
+
+
 def build_graph(tl):
     """The ffmpeg -filter_complex script for a normalised timeline, and the final output label."""
     w, h, fps, xf = tl["width"], tl["height"], tl["fps"], tl["crossfade_s"]
@@ -67,9 +77,13 @@ def build_graph(tl):
     for i, s in enumerate(tl["shots"]):
         length = s["duration_s"] + (xf if i < n_shots - 1 else 0.0)
         n = max(2, round(length * fps))
-        z, x, y = _motion(s["motion"], n)
-        chain = ("[%d:v]scale=%d:%d:force_original_aspect_ratio=increase,crop=%d:%d,"
-                 "zoompan=z='%s':x='%s':y='%s':d=%d:s=%dx%d:fps=%d,setsar=1" % (i, big_w, big_h, big_w, big_h, z, x, y, n, w, h, fps))
+        if s.get("move"):
+            # frames come pre-rendered from moves.render_move, already at video size
+            chain = "[%d:v]setsar=1,fps=%d" % (i, fps)
+        else:
+            z, x, y = _motion(s["motion"], n)
+            chain = ("[%d:v]scale=%d:%d:force_original_aspect_ratio=increase,crop=%d:%d,"
+                     "zoompan=z='%s':x='%s':y='%s':d=%d:s=%dx%d:fps=%d,setsar=1" % (i, big_w, big_h, big_w, big_h, z, x, y, n, w, h, fps))
         ov = s.get("overlay")
         if ov:
             ox, oy = _overlay_xy(ov["position"], w, h)
@@ -92,7 +106,10 @@ def build_graph(tl):
 def build_command(tl, graph_path, out_path):
     cmd = ["nice", "-n", "15", "ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-progress", "pipe:1", "-nostats"]
     for s in tl["shots"]:
-        cmd += ["-i", s["image"]]
+        if s.get("move"):
+            cmd += ["-framerate", str(tl["fps"]), "-i", os.path.join(moves_dir(tl, s), "%05d.png")]
+        else:
+            cmd += ["-i", s["image"]]
     cmd += ["-filter_complex_script", graph_path, "-map", "[vout]", "-an", "-c:v", "libx264", "-preset", "medium", "-crf", "20",
             "-pix_fmt", "yuv420p", "-r", str(tl["fps"]), "-movflags", "+faststart", out_path]
     return cmd
@@ -130,6 +147,13 @@ def start(tl, settings=None):
             fh.write(graph)
         tmp = os.path.join(d, "final.partial.mp4")
         try:
+            notes = []
+            for i, s in enumerate(tl["shots"]):
+                if s.get("move"):
+                    for step, dx, dy in moves.render_move(s["image"], moves_dir(tl, s), _frames(tl, i),
+                                                          tl["width"], tl["height"], s["move"]["from"], s["move"]["to"]):
+                        notes.append("%s: frame %d moved inside the picture by %.1f, %.1f px" % (s["id"], step, dx, dy))
+            job["notes"] = notes
             p = subprocess.Popen(build_command(tl, gpath, tmp), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
             for line in p.stdout:
                 m = re.match(r"out_time_us=(\d+)", line)
