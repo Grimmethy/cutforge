@@ -13,7 +13,7 @@ import threading
 import time
 import uuid
 
-from . import timeline
+from . import endcard, timeline
 from .hand_over import hand_over
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -114,6 +114,8 @@ def start(tl, settings=None):
     unset or empty means nothing is copied or sent.
     """
     jid = uuid.uuid4().hex[:10]
+    logo = endcard.settings_from_env()
+    tl = endcard.with_card(tl, os.path.join(out_dir(tl["slug"]), endcard.CARD_NAME), logo)
     total = timeline.total_duration(tl)
     job = {"id": jid, "slug": tl["slug"], "status": "running", "progress": 0.0, "duration_s": total, "error": None,
            "started": int(time.time()), "output": None,
@@ -124,12 +126,14 @@ def start(tl, settings=None):
     def go():
         d = out_dir(tl["slug"])
         os.makedirs(d, exist_ok=True)
-        graph, _ = build_graph(tl)
-        gpath = os.path.join(d, "filtergraph.txt")
-        with open(gpath, "w", encoding="utf-8") as fh:
-            fh.write(graph)
         tmp = os.path.join(d, "final.partial.mp4")
         try:
+            if logo["logo_path"]:
+                endcard.make_card(tl["width"], tl["height"], os.path.join(d, endcard.CARD_NAME), logo)
+            graph, _ = build_graph(tl)
+            gpath = os.path.join(d, "filtergraph.txt")
+            with open(gpath, "w", encoding="utf-8") as fh:
+                fh.write(graph)
             p = subprocess.Popen(build_command(tl, gpath, tmp), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
             for line in p.stdout:
                 m = re.match(r"out_time_us=(\d+)", line)
