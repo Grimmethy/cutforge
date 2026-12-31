@@ -20,6 +20,8 @@ shots, so the total length is the sum of the durations.
 import os
 import re
 
+from . import captions
+
 PRESETS = {
     "ad16x9": {"width": 1920, "height": 1080, "fps": 30, "label": "Ad / YouTube 16:9 1920x1080"},
     "reel9x16": {"width": 1080, "height": 1920, "fps": 30, "label": "Reel 9:16 1080x1920"},
@@ -107,8 +109,12 @@ def normalise(t):
     ai = t.get("ai_pictures", True)
     if not isinstance(ai, bool):
         raise TimelineError("ai_pictures must be true or false")
+    try:
+        caption = captions.clean_fields(t.get("caption"))
+    except captions.CaptionError as e:
+        raise TimelineError(str(e))
     return {"title": str(t.get("title") or slug)[:80], "slug": slug, "preset": preset, **base,
-            "crossfade_s": round(xf, 3), "shots": out, "audio": _audio(t.get("audio")), "ai_pictures": ai}
+            "crossfade_s": round(xf, 3), "shots": out, "audio": _audio(t.get("audio")), "ai_pictures": ai, "caption": caption}
 
 
 def _audio(entries):

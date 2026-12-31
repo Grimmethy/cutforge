@@ -13,7 +13,7 @@ import threading
 import time
 import uuid
 
-from . import timeline
+from . import captions, timeline
 from .hand_over import hand_over
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -85,6 +85,10 @@ def build_graph(tl):
         parts.append("[%s][%s]xfade=transition=fade:duration=%g:offset=%.3f[%s]" % (cur, labels[i], xf, offset, out))
         cur = out
     total = timeline.total_duration(tl)
+    cap_lines = captions.layout(tl.get("caption") or {}, w, h, total)
+    if cap_lines:
+        parts.append("[%s]%s[vcap]" % (cur, captions.drawtext_chain(cap_lines, h, total, FONT)))
+        cur = "vcap"
     parts.append("[%s]fade=t=in:st=0:d=0.6,fade=t=out:st=%.3f:d=0.8,format=yuv420p[vout]" % (cur, max(0.0, total - 0.8)))
     return ";\n".join(parts), "vout"
 
@@ -115,6 +119,7 @@ def start(tl, settings=None):
     """
     jid = uuid.uuid4().hex[:10]
     total = timeline.total_duration(tl)
+    captions.layout(tl.get("caption") or {}, tl["width"], tl["height"], total)  # refuses a bad caption before any job starts
     job = {"id": jid, "slug": tl["slug"], "status": "running", "progress": 0.0, "duration_s": total, "error": None,
            "started": int(time.time()), "output": None,
            "hand_over": None, "reason": None}
