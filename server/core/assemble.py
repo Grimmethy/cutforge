@@ -15,6 +15,7 @@ import uuid
 
 from . import timeline
 from .hand_over import hand_over
+from . import sound
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 OUT = os.environ.get("CUTFORGE_OUT") or os.path.join(ROOT, "output")
@@ -25,6 +26,17 @@ def hand_over_settings():
     """Hand-over settings from the environment, read when a film finishes; unset or empty means off."""
     return {"films_folder": os.environ.get("CUTFORGE_FILMS_FOLDER") or "",
             "postforge_address": os.environ.get("CUTFORGE_POSTFORGE_ADDRESS") or ""}
+
+
+def music_settings():
+    """Music folder and list file from the environment, read when a film is rendered; either unset means off."""
+    folder = os.environ.get("CUTFORGE_MUSIC_DIR") or ""
+    list_file = os.environ.get("CUTFORGE_MUSIC_LIST") or ""
+    if not (folder and list_file):
+        return None
+    return {"folder": folder, "list_file": list_file, "ledger": os.path.join(OUT, "music_ledger.json")}
+
+
 OVERSAMPLE = 1.5
 ZOOM = 0.12      # how far a move travels (12 %)
 
@@ -117,7 +129,7 @@ def start(tl, settings=None):
     total = timeline.total_duration(tl)
     job = {"id": jid, "slug": tl["slug"], "status": "running", "progress": 0.0, "duration_s": total, "error": None,
            "started": int(time.time()), "output": None,
-           "hand_over": None, "reason": None}
+           "hand_over": None, "reason": None, "track": None}
     with _lock:
         _jobs[jid] = job
 
@@ -129,7 +141,14 @@ def start(tl, settings=None):
         with open(gpath, "w", encoding="utf-8") as fh:
             fh.write(graph)
         tmp = os.path.join(d, "final.partial.mp4")
+        tmp_music = os.path.join(d, "final.music.partial.mp4")
         try:
+            music = music_settings()
+            picked = None
+            if music:
+                # checked before the picture is rendered, so a refused track stops the render by its name
+                wanted = os.path.basename(tl["audio"][0]["file"]) if tl.get("audio") else None
+                picked = sound.pick_track(music["folder"], music["list_file"], music["ledger"], wanted)
             p = subprocess.Popen(build_command(tl, gpath, tmp), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
             for line in p.stdout:
                 m = re.match(r"out_time_us=(\d+)", line)
@@ -138,15 +157,23 @@ def start(tl, settings=None):
             err = p.stderr.read()
             if p.wait() != 0:
                 raise RuntimeError(err.strip().splitlines()[-1] if err.strip() else "ffmpeg failed")
-            os.replace(tmp, final_path(tl["slug"]))
+            if picked:
+                sound.mux(tmp, picked, tmp_music, total)
+                os.replace(tmp_music, final_path(tl["slug"]))
+                os.remove(tmp)
+                sound.record_use(music["ledger"], os.path.basename(picked), jid, int(time.time()))
+                job["track"] = os.path.basename(picked)
+            else:
+                os.replace(tmp, final_path(tl["slug"]))
             with open(os.path.join(d, "timeline.json"), "w", encoding="utf-8") as fh:
                 import json
                 json.dump(tl, fh, indent=2)
             job.update(status="done", progress=1.0, output=final_path(tl["slug"]))
         except Exception as e:
             job.update(status="error", error=str(e) or e.__class__.__name__)
-            if os.path.exists(tmp):
-                os.remove(tmp)
+            for leftover in (tmp, tmp_music):
+                if os.path.exists(leftover):
+                    os.remove(leftover)
         if job["status"] == "done":
             films_settings = settings if settings is not None else hand_over_settings()
             res = hand_over(final_path(tl["slug"]), tl["slug"], tl, films_settings)

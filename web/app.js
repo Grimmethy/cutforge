@@ -57,6 +57,7 @@ function renderTable() {
 function used() { return TL.shots.filter(s => !s._off); }
 function total() { const t = used().reduce((a, s) => a + s.duration_s, 0); $('total').textContent = `${used().length} shots · ${t.toFixed(1)} s`; }
 $('go').onclick = async () => {
+  let lastTrack = ''; $('jobtrack').textContent = '';
   $('go').disabled = true; $('progBox').hidden = false; $('prog').style.width = '0'; $('jobmsg').textContent = 'starting…';
   try {
     const body = {title: TL.title, slug: $('slug').value.trim(), preset: $('preset').value, crossfade_s: +$('xf').value,
@@ -65,11 +66,13 @@ $('go').onclick = async () => {
     for (;;) {
       const j = await api('/api/job/' + job_id);
       $('prog').style.width = Math.round(j.progress * 100) + '%'; $('jobmsg').textContent = j.status === 'running' ? Math.round(j.progress * 100) + '%' : '';
+      lastTrack = j.track || '';
       if (j.status === 'error') throw new Error(j.error);
       if (j.status === 'done') break;
       await sleep(1500);
     }
     $('jobmsg').textContent = 'done';
+    $('jobtrack').textContent = lastTrack ? 'Track: ' + lastTrack : '';
     $('player').innerHTML = `<video controls src="/api/output/${encodeURIComponent(body.slug)}/final.mp4?v=${Date.now()}"></video>
       <div><a href="/api/output/${encodeURIComponent(body.slug)}/final.mp4?download=1">Download ${esc(body.slug)}.mp4</a></div>`;
     outputs();
